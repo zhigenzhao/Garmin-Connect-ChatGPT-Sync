@@ -1,12 +1,26 @@
-# Garmin Connect 国际区 → Google Drive → ChatGPT
+# Garmin Connect → Google Drive → ChatGPT
 
-**手表同步到佳明后，让 Google 定时整理最近 30 天的训练与健康摘要。想复盘时，在手机 ChatGPT 里读同一份私有 TXT。**
+## 中文简介
 
-这是一套个人自用的 Google Apps Script 模板。配置完成后，电脑可以关机。同步过程不调用 OpenAI API，不使用 GPT Token，也不需要自己租服务器。向 ChatGPT 提问仍受账号方案、应用可用性与使用限额约束。
+手表同步到 Garmin Connect 国际区后，Google Apps Script 每 15 分钟通过佳明官方 Personal API 检查训练变化，早晚刷新健康指标，并把最近 30 天的摘要写入 Google Drive 中的同一份私有 TXT。打开手机 ChatGPT，选择 Google Drive，就能问「我上次跑了多远？最近一周的睡眠和夜间 HRV 有什么变化？」
+
+同步在 Google 云端运行，电脑关机后也能继续。同步过程无需 OpenAI API，也不消耗 GPT Token。向 ChatGPT 提问时适用你的账号额度和应用权限。
+
+## English overview
+
+Once your watch syncs with Garmin Connect (Global), Google Apps Script checks Garmin’s official Personal API for activity changes every 15 minutes and refreshes wellness data twice a day. It keeps a rolling 30-day summary in a single private text file on Google Drive. Select Google Drive in ChatGPT on your phone and ask, “How far did I run last time? How have my sleep and overnight HRV changed this week?”
+
+The sync runs in Google’s cloud even when your computer is off. It requires no OpenAI API key and uses no GPT tokens. Your usual ChatGPT usage limits and app permissions apply when you ask questions.
 
 [复制给 Codex 配置](./CODEX.md) · [从零复盘与小红书图文稿](./XIAOHONGSHU.md) · [脚本源码](./apps-script/Code.gs) · [权限清单](./apps-script/appsscript.json)
 
-## 先看结果
+## 手机实测 · Mobile preview
+
+| 同步时间与数据范围 · Sync status & coverage | 心率、HRV 与睡眠 · Heart rate, HRV & sleep |
+| :---: | :---: |
+| [<img src="./screenshots/sync.jpg" width="320" alt="手机 ChatGPT 从 Google Drive 读取摘要，显示同步时间和数据覆盖范围">](./screenshots/sync.jpg) | [<img src="./screenshots/wellness.jpg" width="320" alt="ChatGPT shows heart rate, overnight HRV, sleep stages, stress and Body Battery">](./screenshots/wellness.jpg) |
+
+## 同步流程 · How it works
 
 ```text
 佳明手表 → Garmin Connect 国际区 → Garmin Personal API
@@ -106,8 +120,9 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 ## 开发与验证
 
 - 公开模板采用自写 Apps Script，无需 Python、Cloudflare、MCP 服务器或任何第三方登录库。离线测试可选用 Node.js 18+ 执行 `node tests/smoke.cjs`，只使用模拟数据。
-- 原型在个人国际区账号上完成了真实只读比对、原位写入、校验、Drive 读回和时间驱动执行。原型先从 Windows 迁移，保留了部分旧 FIT 快照。公开模板改为新建私有摘要，不含旧数据迁移或本机归档。模板通过离线测试，尚未在第二个真实账号上复测。手机端与关机后的真实新运动仍需个人验收。
-- 仓库仅含代码、文档和离线测试。请勿提交密钥、属性导出、云盘链接、真实摘要、FIT、数据库或个人截图。
+- 自用原型已完成国际区取数、原位写入、校验和定时执行。上方截图展示了手机 ChatGPT 从 Drive 读到的同步时间与健康指标。电脑关机后新增运动的端到端延迟仍待实测。
+- 自用原型保留了从 Windows 迁移的部分 FIT 快照。公开模板从新建私有摘要开始，已通过离线测试，尚未在第二个真实账号上复测。
+- 提交问题时请隐去个人健康数据、密钥、属性值和私人链接。
 
 ## 用过哪些 GitHub 项目
 

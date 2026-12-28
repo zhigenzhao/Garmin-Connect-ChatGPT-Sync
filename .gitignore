@@ -9,3 +9,6 @@
 !/apps-script/appsscript.json
 !/tests/
 !/tests/smoke.cjs
+!/screenshots/
+!/screenshots/sync.jpg
+!/screenshots/wellness.jpg
