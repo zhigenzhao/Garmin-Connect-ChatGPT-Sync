@@ -1,0 +1,11 @@
+# Publish only the reviewed files. Add new public files explicitly.
+*
+!/.gitignore
+!/README.md
+!/CODEX.md
+!/XIAOHONGSHU.md
+!/apps-script/
+!/apps-script/Code.gs
+!/apps-script/appsscript.json
+!/tests/
+!/tests/smoke.cjs
