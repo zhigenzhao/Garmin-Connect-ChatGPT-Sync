@@ -2,19 +2,39 @@
 
 ## 中文简介
 
-手表同步到 Garmin Connect 国际区后，Google Apps Script 每 15 分钟通过佳明官方 Personal API 检查训练变化，早晚刷新健康指标，并把最近 30 天的摘要写入 Google Drive 中的同一份私有 TXT。打开手机 ChatGPT，选择 Google Drive，就能问「我上次跑了多远？最近一周的睡眠和夜间 HRV 有什么变化？」
+手表同步到 Garmin Connect 中国区或国际区后，Google Apps Script 每 15 分钟通过佳明官方 Personal API 检查训练变化，早晚刷新健康指标，并把最近 30 天的摘要写入 Google Drive 中的同一份私有 TXT。打开手机 ChatGPT，选择 Google Drive，就能问「我上次跑了多远？最近一周的睡眠和夜间 HRV 有什么变化？」
 
 同步在 Google 云端运行，电脑关机后也能继续。同步过程无需 OpenAI API，也不消耗 GPT Token。向 ChatGPT 提问时适用你的账号额度和应用权限。
 
 ## English overview
 
-Once your watch syncs with Garmin Connect (Global), Google Apps Script checks Garmin’s official Personal API for activity changes every 15 minutes and refreshes wellness data twice a day. It keeps a rolling 30-day summary in a single private text file on Google Drive. Select Google Drive in ChatGPT on your phone and ask, “How far did I run last time? How have my sleep and overnight HRV changed this week?”
+Once your watch syncs with Garmin Connect (China or Global), Google Apps Script checks Garmin’s official Personal API for activity changes every 15 minutes and refreshes wellness data twice a day. It keeps a rolling 30-day summary in a single private text file on Google Drive. Select Google Drive in ChatGPT on your phone and ask, “How far did I run last time? How have my sleep and overnight HRV changed this week?”
 
 The sync runs in Google’s cloud even when your computer is off. It requires no OpenAI API key and uses no GPT tokens. Your usual ChatGPT usage limits and app permissions apply when you ask questions.
 
+Use **one private project per region**. Run `createChinaTarget` for China or `createGlobalTarget` for Global. Check the region code in `probeCloud` before entering a key. The China workflow has been tested with a real account through Drive readback and scheduled execution. Verification on the phone is still pending.
+
 [复制给 Codex 配置](./CODEX.md) · [从零复盘与小红书图文稿](./XIAOHONGSHU.md) · [脚本源码](./apps-script/Code.gs) · [权限清单](./apps-script/appsscript.json)
 
-## 手机实测 · Mobile preview
+## 配置前先选区
+
+| 项目 | 中国区 CN | 国际区 GLOBAL |
+| --- | --- | --- |
+| 先核对近期运动 | [中国区 Connect](https://connect.garmin.cn/) | [国际区 Connect](https://connect.garmin.com/) |
+| 密钥入口 | [中国区 Personal API Key](https://connect.garmin.cn/app/settings/personalApiToken) | [国际区 Personal API Key](https://connect.garmin.com/app/settings/personalApiToken) |
+| 私有项目建议名称 | Garmin 中国区私有同步 | Garmin Global 私有同步 |
+| 首次运行的函数 | `createChinaTarget` | `createGlobalTarget` |
+| 脚本临时属性名 | `GARMIN_CN_KEY` | `GARMIN_KEY` |
+| 私有摘要 | `GarminCN-Training.txt` | `GarminGlobal-Training.txt` |
+| API 主机 | `personal.connectapi.garmin.cn` | `personal.connectapi.garmin.com` |
+
+**只需要一列，就只配置一列。** 地区以能看到目标运动的账号和密钥签发站点为准。手机语言、居住地、邮箱后缀都不足以判定。项目建档后绑定地区，后续不会自动改用另一站点。脚本无法从密钥文字判断签发地，务必先核实来源。
+
+**已有国际区同步，想再加中国区？** 保留原项目，另建私有项目运行 `createChinaTarget`。两个项目互不写入对方的文件。旧版公开模板的 `createTarget` 仍是国际区入口，旧版已绑定的国际区项目可沿用原文件和用户属性。不要把两组密钥放在同一项目里。
+
+**中国区验证范围**　已核对[中国区参考源码](https://github.com/williamslay/Garmin-China-Data-GPT-Sync)的请求路径，并在真实中国区账号上验证了活动和健康取数、私有文件原位更新、SHA-256 校验、Drive 读回、无变化跳过写入及 Google 时间驱动执行。部分睡眠记录的日期无法确认，已逐条跳过并注明。中国区手机端逐项对照仍待验收。中国区数据将经 Google 处理并保存到 Drive，选择 ChatGPT 读取时也会提供给该服务。请先确认同意这种处理方式，且能使用相关服务。
+
+## 国际区手机示例 · Global mobile preview
 
 | 同步时间与数据范围 · Sync status & coverage | 心率、HRV 与睡眠 · Heart rate, HRV & sleep |
 | :---: | :---: |
@@ -23,13 +43,9 @@ The sync runs in Google’s cloud even when your computer is off. It requires no
 ## 同步流程 · How it works
 
 ```text
-佳明手表 → Garmin Connect 国际区 → Garmin Personal API
-                                           ↓
-                                Google Apps Script
-                                           ↓
-                            GarminGlobal-Training.txt
-                                           ↓
-                           手机 ChatGPT 通过 Drive 读取
+佳明手表 → 对应地区的 Garmin Connect → 同区 Personal API
+    ↓
+私有 Apps Script → 同一份私有 TXT → 手机 ChatGPT 按需读取
 ```
 
 - 每 15 分钟检查一次。新活动、导出字段变化或日期窗口滚动时更新。北京时间 08:00 和 20:00 之后首次成功检查也会刷新健康信息。无变化时跳过写入，文件里的同步时间可能早于最近检查时间。
@@ -48,12 +64,12 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 ## 准备工作
 
-1. 用 [Garmin Connect 国际区](https://connect.garmin.com/)确认目标账号已经能看到自己的运动。刚切换地区时，先核对同一条活动。只看手表记录或语言设置不足以确认数据已进入该账号。
+1. 在所选地区的 Garmin Connect 确认目标账号已经能看到自己的运动。刚切换地区时，先核对同一条活动。只看手表记录或语言设置不足以确认数据已进入该账号。
 2. 准备能使用 [Apps Script](https://script.google.com/home) 和 Drive 的个人 Google 账号。先确认 ChatGPT 的「设置 → 应用」里能找到并连接 [Google Drive](https://help.openai.com/en/articles/10929079-google-drive-app-and-setup-in-chatgpt)。使用同一个 Google 账号。若应用不可用，仍可从 Drive 手动下载 TXT 再上传到对话。
-3. 在 [佳明官方密钥页](https://connect.garmin.com/app/settings/personalApiToken)检查是否有可用的 Personal API Key，按需自行创建并妥善保存。[官方入门](https://developer.garmin.com/gc-developer-program/personal/personal-api/)和 [FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)说明了期限、撤销和限流。请勿把密钥交给作者、Codex 或任何聊天窗口。
+3. 在上表对应地区的密钥页检查是否有可用的 Personal API Key，按需自行创建并妥善保存。[官方入门](https://developer.garmin.com/gc-developer-program/personal/personal-api/)和 [FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)说明了期限、撤销和限流。请勿把密钥交给作者、Codex 或任何聊天窗口。
 4. 仅处理本人的数据，个人非商业使用。请先阅读 Garmin 条款、Google 和 ChatGPT 的数据处理设置，确认自己愿意让对应服务处理这些数据。脚本运行受 [Google 配额](https://developers.google.com/apps-script/guides/services/quotas)与佳明限流约束。本项目无需开通付费 API。
 
-**已有自动同步或同名文件？** 先核对原有流程。公开模板面向全新安装，不会接管旧文件。不要为了绕过检查删除或公开现有数据。
+**已有自动同步或同名文件？** 先核对原有流程。默认建档遇到同名文件会停止。只有早期版本留下的中国区连接检查占位文件可使用下方的专用绑定步骤。不要为了绕过检查删除或公开现有数据。
 
 ## 安装
 
@@ -61,9 +77,9 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 ### 1. 建立自己的私有项目
 
-在 [Apps Script](https://script.google.com/home) 新建独立项目，命名为「Garmin Global 私有同步」。确认项目在自己的云盘中，只有本人可访问。将 [Code.gs](./apps-script/Code.gs) 全文替换默认代码。打开「项目设置」，勾选显示 `appsscript.json` 清单文件，返回编辑器，用 [appsscript.json](./apps-script/appsscript.json) 替换默认清单，保存。服务栏应出现 Drive v3。使用默认 Google Cloud 项目即可。
+在 [Apps Script](https://script.google.com/home) 新建独立项目，按上表命名。确认项目在自己的云盘中，只有本人可访问。将 [Code.gs](./apps-script/Code.gs) 全文替换默认代码。打开「项目设置」，勾选显示 `appsscript.json` 清单文件，返回编辑器，用 [appsscript.json](./apps-script/appsscript.json) 替换默认清单，保存。服务栏应出现 Drive v3。使用默认 Google Cloud 项目即可。
 
-**先了解权限，再授权。** 清单申请整个 Drive 的读写权限、访问外部服务、管理本项目触发器。模板只检查项目、查找同名文件、创建并更新绑定的摘要，外部请求只发往佳明国际区。Google 的 Drive 授权范围大于实际用途。自行审查源码、开发者身份和授权范围，任何一项不符都应停止。无需发布为网站或开放匿名访问。
+**先了解权限，再授权。** 清单申请整个 Drive 的读写权限、访问外部服务、管理本项目触发器。模板只检查项目、查找同名文件、创建并更新绑定的摘要，外部请求只发往绑定地区的佳明 API 主机。Google 的 Drive 授权范围大于实际用途。自行审查源码、开发者身份和授权范围，任何一项不符都应停止。无需发布为网站或开放匿名访问。
 
 ### 2. 初始化并探测
 
@@ -71,14 +87,16 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 | 顺序 | 函数 | 应看到的结果 |
 | --- | --- | --- |
-| 1 | `createTarget` | 首次由本人完成 Google 授权。`PRIVATE_TARGET_OK` 表示已创建并绑定仅自己可见的 `GarminGlobal-Training.txt`，初始正文只有 `GARMIN_SYNC_PENDING` |
-| 2 | `probeCloud` | `PRIVATE_DRIVE_OK GARMIN_REACHABLE`。这里的 400 或 401 来自特意不带密钥的探测，只证明接口可达 |
+| 1 | 中国区运行 `createChinaTarget`，国际区运行 `createGlobalTarget` | 首次由本人完成 Google 授权。`PRIVATE_TARGET_OK` 表示已创建并绑定对应的私有文件，初始正文只有 `GARMIN_SYNC_PENDING` |
+| 2 | `probeCloud` | `PRIVATE_DRIVE_OK GARMIN_REACHABLE`。这里的 400 或 401 来自特意不带密钥的探测，只证明接口可达。核对日志末尾的地区代码和文件名，不匹配就停下 |
+
+**仅供旧中国区占位文件迁移**　若已确认云盘内恰有一份私有 `GarminCN-Training.txt`，正文只有原版“等待佳明授权，尚无真实数据”的三行连接检查，且没有其他写入者，可在全新项目用 `bindChinaPlaceholder` 代替第 1 步。收到 `CN_PLACEHOLDER_BOUND` 再运行 `probeCloud`。绑定时不写文件。真实摘要、修改过的正文、非私有或重名文件都会被拒绝。
 
 ### 3. 由本人输入密钥
 
-在「项目设置 → 脚本属性」新增属性，名称填 `GARMIN_KEY`，值由本人粘贴原始 Key，不加引号或前缀。保存后切回编辑器，立即运行下一步。**不要截图、录屏或让助手读取属性页面。**
+在「项目设置 → 脚本属性」新增属性，中国区名称填 `GARMIN_CN_KEY`，国际区填 `GARMIN_KEY`，值由本人粘贴原始 Key，不加引号或前缀。保存后切回编辑器，立即运行下一步。**不要截图、录屏或让助手读取属性页面。**
 
-[脚本属性](https://developers.google.com/apps-script/guides/properties)对项目用户共享。导入函数会将密钥转到当前运行者的用户属性，删除临时脚本属性。用户属性不是专用密钥保险库，项目编辑者可以改代码间接读取密钥。始终保持项目私有。若导入中断，检查并清除遗留的临时属性。
+[脚本属性](https://developers.google.com/apps-script/guides/properties)对项目用户共享。导入函数会先取走并删除临时脚本属性。首次鉴权成功后，密钥即保存到当前用户属性。若后续数据解析失败，可直接重试预览。已有密钥时，替换用的新密钥仍须通过完整预览才会生效。用户属性不是专用密钥保险库，项目编辑者可以改代码间接读取密钥。始终保持项目私有。若导入中断，检查并清除遗留的临时属性。
 
 ### 4. 验证后开启定时同步
 
@@ -94,7 +112,13 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 ## 手机上的第一句话
 
-在 ChatGPT 里选 Google Drive，发给它下面这段话。
+在 ChatGPT 里选 Google Drive，使用对应地区的文件名。
+
+**中国区**
+
+> 只读 GarminCN-Training.txt，确认首行是 Garmin Connect 中国区。告诉我文件内的同步时间、最近一次训练的日期、类型、距离、API 时长、总经过、移动时间和平均心率。缺失请注明，文件未找到或地区不符时请停止。
+
+**国际区**
 
 > 读取我的 Google Drive 中的 GarminGlobal-Training.txt。先告诉我文件内的同步时间，再给出最近一次活动的当地日期、类型、距离、API 时长、总经过时间、移动时间和平均心率。距离换算成公里，时间换成时分秒。缺失项请注明。找不到文件时请明确说没读到，不要用聊天记忆补全。
 
@@ -104,10 +128,13 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 | 看到的提示 | 怎么处理 |
 | --- | --- |
-| `NAME_EXISTS` / `NO_TARGET` | 存在同名文件或尚未绑定。先确认是否已有项目。新装应由 `createTarget` 建档，勿删除旧档 |
+| `NAME_EXISTS` / `NO_TARGET` | 存在同名文件或尚未绑定。先确认是否已有项目。新装按地区建档，勿删除旧档。既有同名文件即使是空占位也不会被自动接管。`NOT_PLACEHOLDER` 表示不满足旧版迁移条件 |
+| `REGION_LOCKED` / `KEY_REGION` | 地区或临时属性名不匹配。检查探测结果。另一区须用独立项目，清除误放的临时属性并核对密钥来源 |
+| `PROBE_403` / `NETWORK` | 检查所选站点和 Google 云端网络。不要改域名试送密钥 |
+| `HEALTH_UNAVAILABLE` | 接口缺失或日期不明导致旧指标可能丢失，先保留旧摘要。首次遇到无效日期时会跳过该条并标明缺失，不按数组顺序推算日期 |
 | `NOT_OWNER_ONLY` / `DRIVE_TARGET` | 核对项目和文件是否仅本人可见、名称与类型正确且未进回收站。不要开放共享来解决权限错误 |
-| `NO_KEY` / `GARMIN_401` / `GARMIN_403` | 检查国际区密钥、期限、授权。若已运行，先执行 `stopCloud`，再由本人按步骤 3～7 更新。请勿向他人提供 Key |
-| `NO_DATA` / `HEALTH_EMPTY` / `ACTIVITIES_EMPTY` | 核对国际区最近 30 天记录，等待设备同步。整体空数据保护不代表各项指标一定完整 |
+| `NO_KEY` / `GARMIN_401` / `GARMIN_403` | 检查对应地区密钥、期限、授权。若已运行，先执行 `stopCloud`，再由本人按步骤 3～7 更新。请勿向他人提供 Key |
+| `NO_DATA` / `HEALTH_EMPTY` / `ACTIVITIES_EMPTY` | 核对对应地区最近 30 天记录，等待设备同步。整体空数据保护不代表各项指标一定完整 |
 | `GARMIN_429` / `COOLDOWN` | 已限流，留出冷却时间，避免连续手工重试 |
 | `PREVIEW_REQUIRED` / `PREVIEW_PENDING` | 重新预览并在 30 分钟内完成首次写入。已导入的密钥通常无需再次输入 |
 | `EXTERNAL_CHANGE` / `CONFLICT` / `SHA_MISMATCH` | 停止触发器，核查文件版本、其他写入者和原始内容。不要直接改校验值或盲目重试 |
@@ -120,8 +147,8 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 ## 开发与验证
 
 - 公开模板采用自写 Apps Script，无需 Python、Cloudflare、MCP 服务器或任何第三方登录库。离线测试可选用 Node.js 18+ 执行 `node tests/smoke.cjs`，只使用模拟数据。
-- 自用原型已完成国际区取数、原位写入、校验和定时执行。上方截图展示了手机 ChatGPT 从 Drive 读到的同步时间与健康指标。电脑关机后新增运动的端到端延迟仍待实测。
-- 自用原型保留了从 Windows 迁移的部分 FIT 快照。公开模板从新建私有摘要开始，已通过离线测试，尚未在第二个真实账号上复测。
+- 自用原型已完成国际区取数、原位写入、校验和定时执行。手机端示例来自国际区，不能代替中国区验收。电脑关机后新增运动的端到端延迟仍待实测。
+- 自用原型保留了从 Windows 迁移的部分 FIT 快照。公开模板已通过双区离线测试。中国区实测使用了绑定已有空白占位文件的流程。新建文件分支由模拟测试覆盖。
 - 提交问题时请隐去个人健康数据、密钥、属性值和私人链接。
 
 ## 用过哪些 GitHub 项目
@@ -131,7 +158,7 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 | [garmin/connect-personal-api-python](https://github.com/garmin/connect-personal-api-python) | 佳明官方示例，参考密钥换令牌、请求和字段。云端用 Apps Script 实现 |
 | [garmin/fit-python-sdk](https://github.com/garmin/fit-python-sdk) | Windows 归档实际使用的官方 FIT 解码库，未打入本模板 |
 | [adamginzberg/garmin-mcp](https://github.com/adamginzberg/garmin-mcp) | 研究 fit.py 解析和降采样思路，未运行其 MCP 服务 |
-| [williamslay/Garmin-China-Data-GPT-Sync](https://github.com/williamslay/Garmin-China-Data-GPT-Sync) | 早期中国区方案与 Worker 源码核查，最终未部署 |
+| [williamslay/Garmin-China-Data-GPT-Sync](https://github.com/williamslay/Garmin-China-Data-GPT-Sync) | 参考中国区主机、令牌路径、活动与四类健康数据的响应结构。无需部署其 Worker |
 | [BorisBW/garmin-mcp-cn](https://github.com/BorisBW/garmin-mcp-cn) | 调研中国区登录与工具兼容性，未接入 |
 | [BorisBW/claude-fitness-cn](https://github.com/BorisBW/claude-fitness-cn) | 参考跑步复盘的使用场景，未安装 |
 | [cyberjunky/python-garminconnect](https://github.com/cyberjunky/python-garminconnect) | 调研额外指标的可行性，没有切换到非官方认证 |

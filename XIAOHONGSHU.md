@@ -1,4 +1,4 @@
-# 从零跑通佳明国际区同步｜复盘与小红书图文稿
+# 佳明自动同步到 ChatGPT｜中国区与国际区教程
 
 这份文件可以整份交给另一个对话窗口。第一部分是给作者核对的实践记录，第二部分是逐页画面和上图文字，最后附可直接发布的配文。公开图中只使用示意界面。
 
@@ -15,22 +15,22 @@
 | 05 找到本机限制 | 早晚各执行一次的桌面任务依赖电脑开机、联网、应用运行 | 要让电脑关机也能更新，定时程序需在别处运行 |
 | 06 迁到 Google | 核对项目和文件权限，在个人 Apps Script 配置 Drive v3、上海时区、对外请求与触发器。先无密钥探测，再由本人录入原密钥 | 无需重新注册账号。临时脚本属性导入后删除，密钥存到本人用户属性，项目始终保持私有 |
 | 07 真实验证 | 先在内存比对本机与云端的共同字段，再写回原文件。独立读回、校验 SHA-256、检查重复执行和 Google 执行类型 | 首次写入通过，重复执行未重写。已看到 Google 的“时间驱动”执行完成，旧本机早晚计划已取消 |
-| 08 读者复现 | 把自用脚本改成不含任何私人 ID 的新装模板，加入模拟测试 | 读者直接从云端搭建即可。公开模板不带本机归档、不继承作者的旧文件，也不需要迁移密钥 |
+| 08 读者复现 | 把自用脚本改成不含任何私人 ID 的新装模板，加入模拟测试 | 读者直接从云端搭建即可。新增中国区独立项目，使用同一份云端代码，分别绑定密钥和摘要。公开模板不带本机归档、不继承作者的旧文件，也不需要迁移密钥 |
 
 **哪些项目值得署名**
 
 - [garmin/connect-personal-api-python](https://github.com/garmin/connect-personal-api-python) 提供官方鉴权和取数示例。云端使用自写 JavaScript。
 - [garmin/fit-python-sdk](https://github.com/garmin/fit-python-sdk) 是本机实际使用的解码库。[adamginzberg/garmin-mcp](https://github.com/adamginzberg/garmin-mcp) 的 fit.py 用来研究解析和降采样。
-- [williamslay/Garmin-China-Data-GPT-Sync](https://github.com/williamslay/Garmin-China-Data-GPT-Sync)、[BorisBW/garmin-mcp-cn](https://github.com/BorisBW/garmin-mcp-cn)、[BorisBW/claude-fitness-cn](https://github.com/BorisBW/claude-fitness-cn) 是早期调研的中国区方案和训练复盘参考。
+- [williamslay/Garmin-China-Data-GPT-Sync](https://github.com/williamslay/Garmin-China-Data-GPT-Sync)、[BorisBW/garmin-mcp-cn](https://github.com/BorisBW/garmin-mcp-cn)、[BorisBW/claude-fitness-cn](https://github.com/BorisBW/claude-fitness-cn) 是调研过的中国区方案和训练复盘参考。中国区接口主机与活动、日常、睡眠、HRV、身体电量路径已与第一项的源码核对。
 - [cyberjunky/python-garminconnect](https://github.com/cyberjunky/python-garminconnect) 只用于评估补充指标。没有改用非官方登录。读者搭建云端模板不必逐个安装以上项目。
 
-**发布前的事实边界**　自用原型已完成真实云端取数、写入、Drive 读回和定时执行。还没有记录电脑关机后新增运动到达 Drive 的实测耗时，也没有完成 iPhone 上的逐项核对。不要把这些写成亲测成功。公开模板经过离线测试，其他人仍需验证自己的账号。
+**发布前的事实边界**　国际区自用原型已完成真实云端取数、写入、Drive 读回和定时执行。中国区也用真实账号验证了训练和健康取数、原位写入、Drive 读回、去重与定时运行。遇到缺失或无效日期的睡眠记录时，脚本会跳过并注明。中国区手机逐项核对和电脑关机后新增运动的实测延迟仍待验收。不要承诺每个账号都能开通。
 
 ## 二、给制图窗口的指令
 
 请根据下方分镜，制作 10 张独立的中文小红书教程卡。每张竖版 3:4，建议 1080 × 1440。每次输出一张完整卡片，不拼成长图。视觉采用米白底、深墨蓝字、草绿强调，页码固定在右上角。用运动手表、手机、云端文件与少量线条图标串起全篇。标题醒目，正文留足行距，页面底部留出安全区。用简体中文，英文函数名与文件名逐字保留。
 
-只把每页「上图文字」放进画面。「画面」是构图指令。除封面外加小号页脚“国际区个人实践 · 界面示意”。不要把示意图伪装成真实截图。不要出现账号、密钥样例、训练数值、真实轨迹、二维码、个人链接、品牌官方背书或其他人的原帖截图。文字太多时减插画，保留步骤、函数名与风险提示。
+只把每页「上图文字」放进画面。「画面」是构图指令。除封面外加小号页脚“双区云端实测 · 界面示意”。不要把示意图伪装成真实截图。不要出现账号、密钥样例、训练数值、真实轨迹、二维码、个人链接、品牌官方背书或其他人的原帖截图。文字太多时减插画，保留步骤、函数名与风险提示。
 
 ### 01｜封面
 
@@ -38,7 +38,7 @@
 
 > 佳明跑完步，怎么让 ChatGPT 读懂？
 >
-> 国际区自动同步教程
+> 中国区 / 国际区，按账号选一条路线
 >
 > 电脑可关机 · 同步不调用 GPT API
 
@@ -50,7 +50,7 @@
 
 > 谁在帮我同步？
 >
-> 手表 → Garmin Connect 国际区
+> 手表 → 对应地区的 Garmin Connect
 >
 > Google 定时取数 → 私有 Drive 文件
 >
@@ -64,13 +64,13 @@
 
 > 先过这 3 关
 >
-> ① 国际区账号能看到最近的运动
+> ① 选能看到近期运动的佳明站点
 >
 > ② Google 能打开 Apps Script 和 Drive
 >
 > ③ ChatGPT 的应用里能连接 Google Drive
 >
-> 刚换地区？先核对同一条活动。
+> 中国区用 .cn，国际区用 .com。
 
 **画面**　三行勾选清单。别把手表的本地记录画成已自动迁移到新账号。
 
@@ -100,7 +100,11 @@
 >
 > 确认项目属于自己，检查源码
 >
-> 运行 createTarget → probeCloud
+> 中国区 createChinaTarget
+>
+> 国际区 createGlobalTarget
+>
+> 只选一个，再运行 probeCloud
 
 **画面**　用三个普通图标说明权限范围，底部画带锁的空白文件。不要画“无脑跳过警告”按钮。
 
@@ -110,9 +114,11 @@
 
 > 佳明 Key 不发给 AI
 >
-> 佳明国际区官方页面获取 Personal API Key
+> 从同区官网取 Key，在脚本属性填写
 >
-> 项目设置 → 脚本属性 → GARMIN_KEY
+> 中国区 GARMIN_CN_KEY
+>
+> 国际区 GARMIN_KEY
 >
 > 亲自粘贴、保存，切回编辑器
 >
@@ -156,7 +162,9 @@
 
 > ChatGPT 选择 Google Drive
 >
-> 请读取 GarminGlobal-Training.txt
+> 中国区读 GarminCN-Training.txt
+>
+> 国际区读 GarminGlobal-Training.txt
 >
 > 告诉我同步时间、最近一次运动的日期、类型、距离、时长和平均心率。缺失请直说。
 >
@@ -170,7 +178,7 @@
 
 > 这套方案适合谁？
 >
-> 佳明国际区 · 个人自用 · 最近 30 天
+> 每区独立项目 · 个人自用 · 最近 30 天
 >
 > 自动同步不耗 GPT Token
 >
@@ -188,11 +196,11 @@
 
 我先在 Windows 上跑通了官方接口，还用 FIT 文件核过计圈和分段。后来发现，电脑一关，本机的定时任务也就停了。于是我把近 30 天摘要交给 Google Apps Script 更新。
 
-现在，手表先同步到 Garmin Connect 国际区。Google 每 15 分钟检查一次，有变化就更新同一份私有 TXT，早晚也会刷新睡眠、HRV 等可用指标。想分析的时候，再让 ChatGPT 通过 Google Drive 读它。
+现在，手表先同步到自己使用的 Garmin Connect 账号。Google 每 15 分钟检查一次，有变化就更新同一份私有 TXT，早晚也会刷新睡眠、HRV 等可用指标。想分析的时候，再让 ChatGPT 通过 Google Drive 读它。
 
-我已经核对过云端取数、文件写入和定时运行。新运动什么时候到，取决于佳明入库和下一轮检查。自动同步不调用 GPT API，正常聊天照常使用账号额度。
+我用国际区和中国区账号分别验证了云端取数、文件写入、Drive 读回和定时运行。中国区有些睡眠记录的日期无法确认，脚本会注明跳过，不去猜是哪一天。新运动什么时候到，取决于佳明入库和下一轮检查。自动同步不调用 GPT API，正常聊天照常使用账号额度。
 
-准备自己搭的朋友，仓库里有 README、脚本和一段可以直接交给 Codex 的指令。先确认国际区账号里有数据，再看清 Google 权限。Key 自己填，别发给任何人，也别截图晒出来。
+准备自己搭的朋友，仓库里有 README、脚本和一段可以直接交给 Codex 的指令。先确认选对站点、账号里有数据，再看清 Google 权限。Key 自己填，别发给任何人，也别截图晒出来。
 
 #佳明 #GarminConnect #跑步复盘 #ChatGPT #Codex #自动化
 
