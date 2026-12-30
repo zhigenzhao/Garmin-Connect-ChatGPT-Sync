@@ -6,6 +6,12 @@ const source = fs.readFileSync(path.join(root, 'Code.gs'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'appsscript.json'), 'utf8'));
 assert.equal(manifest.timeZone, 'Asia/Shanghai');
 assert.equal(manifest.dependencies.enabledAdvancedServices[0].version, 'v3');
+assert.deepEqual(manifest.oauthScopes,[
+  'https://www.googleapis.com/auth/drive.file',
+  'https://www.googleapis.com/auth/script.external_request',
+  'https://www.googleapis.com/auth/script.scriptapp'
+]);
+assert.doesNotMatch(source,/\bDriveApp\s*\./);
 const hash = s => crypto.createHash('sha256').update(s).digest();
 const blob = s => ({getBytes:()=>Buffer.from(s),getDataAsString:()=>s});
 function store(){
@@ -59,38 +65,52 @@ function response(route, state){
 }
 
 function sandbox(cfg){
-  const p=store(), temp=store(), logs=[], calls=[], id='file-'+cfg.code;
+  const p=store(), temp=store(), logs=[], calls=[], driveCalls=[], id='file-'+cfg.code;
+  const project='test-project-'+cfg.code, googleToken='GOOGLE_OFFLINE_TOKEN';
   const key='OFFLINE_TEST_ONLY_'+cfg.code, token=['mock','test',cfg.code].join('.');
   const state = {content:'',created:0,writes:0,attempts:0,shared:false,changed:false,legacy:false,
-    status:200,hrvStatus:200,jobs:[],timeout:'',other:false,time:'10:00:00',noActivities:false};
+    status:200,hrvStatus:200,jobs:[],timeout:'',other:false,time:'10:00:00',noActivities:false,
+    marker:null,appAuthorized:true,mediaStatus:200,mediaOverride:null,incompleteSearch:false};
   const owner={ownedByMe:true,shared:false,trashed:false,permissions:[{role:'owner',type:'user'}]};
   const meta = fileId=>{
-    if(fileId==='project')return {...owner,id:fileId,mimeType:'application/vnd.google-apps.script'};
-    assert.equal(fileId,id);
+    assert.equal(fileId,id,'Only the script-created output may be inspected');
+    assert.equal(state.created,1);
     return {...owner,id,shared:state.shared,name:cfg.name,mimeType:'text/plain',version:String(state.writes+1),
-      capabilities:{canEdit:true},sha256Checksum:hash(state.content).toString('hex')};
+      isAppAuthorized:state.appAuthorized,appProperties:state.marker,
+      capabilities:{canEdit:true,canDownload:true},sha256Checksum:hash(state.content).toString('hex')};
   };
   const ctx = {
     console:{log:v=>logs.push(v)}, LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
     PropertiesService:{getUserProperties:()=>p,getScriptProperties:()=>temp},
     Utilities:{computeDigest:(_,s)=>[...hash(s)],DigestAlgorithm:{},Charset:{},newBlob:blob,sleep(){},
       formatDate:(_,zone)=>{assert.equal(zone,'Asia/Shanghai');return end+' '+state.time;}},
-    DriveApp:{
-      getFilesByName:name=>{assert.equal(name,cfg.name);return {hasNext:()=>state.other||state.created>0};},
-      createFile:(name,s,mime)=>{
-        assert.equal(name,cfg.name);assert.equal(mime,'text/plain');
-        state.created++;state.content=s;return {getId:()=>id};
+    Drive:{Files:{
+      list:opts=>{
+        assert.match(opts.q,/^trashed = false and /);
+        assert.ok(opts.q.includes(cfg.name));
+        assert.ok(opts.q.includes(project));
+        assert.equal(opts.spaces,'drive');
+        assert.equal(opts.pageSize,1);
+        return {files:state.other||state.created>0?[{id:'candidate'}]:[],incompleteSearch:state.incompleteSearch};
       },
-      getFileById:fileId=>{assert.equal(fileId,id);return {getBlob:()=>blob(state.content)};}
-    },
-    Drive:{Files:{get:meta,update:(_,fileId,b)=>{
-      assert.equal(fileId,id);state.attempts++;
-      if(state.timeout==='early'){state.timeout='';throw Error('timeout');}
-      state.content=b.getDataAsString();state.writes++;
-      if(state.timeout==='late')throw Error('timeout');
-    }}},
+      create:(meta,b,opts)=>{
+        assert.equal(meta.name,cfg.name);assert.equal(meta.mimeType,'text/plain');
+        assert.equal(meta.appProperties.garminSyncProject,project);
+        assert.equal(meta.appProperties.garminSyncRegion,cfg.code);
+        assert.equal(opts.fields,'id');
+        assert.equal(state.created,0);
+        state.created++;state.content=b.getDataAsString();state.marker={...meta.appProperties};
+        return {id};
+      },
+      get:meta,update:(_,fileId,b)=>{
+        assert.equal(fileId,id);state.attempts++;
+        if(state.timeout==='early'){state.timeout='';throw Error('timeout');}
+        state.content=b.getDataAsString();state.writes++;
+        if(state.timeout==='late')throw Error('timeout');
+      }
+    }},
     ScriptApp:{
-      getScriptId:()=>'project',getProjectTriggers:()=>state.jobs,
+      getScriptId:()=>project,getOAuthToken:()=>googleToken,getProjectTriggers:()=>state.jobs,
       deleteTrigger:j=>{state.jobs=state.jobs.filter(t=>t!==j);},
       newTrigger:f=>({timeBased:()=>({everyMinutes:n=>{
         assert.equal(n,15);assert.equal(f,'cloudTick');
@@ -100,6 +120,15 @@ function sandbox(cfg){
     UrlFetchApp:{fetch:(url,opts)=>{
       // Record even a failed attempt before request_() can catch an assertion.
       const u=new URL(url), route=u.pathname;
+      if(u.origin==='https://www.googleapis.com'){
+        driveCalls.push({url,opts});
+        assert.equal(url,'https://www.googleapis.com/drive/v3/files/'+id+'?alt=media');
+        assert.equal(opts.headers.Authorization,'Bearer '+googleToken);
+        assert.equal(opts.method,'get');
+        assert.equal(opts.followRedirects,false);
+        assert.equal(opts.validateHttpsCertificates,true);
+        return {getResponseCode:()=>state.mediaStatus,getContentText:()=>state.mediaOverride??state.content};
+      }
       calls.push({origin:u.origin,route,opts});
       const probe=!opts.headers;
       if(route!==auth && route!==hrv){
@@ -122,15 +151,16 @@ function sandbox(cfg){
       if(!opts.headers)assert.equal(route,auth);
       else assert.equal(opts.headers.Authorization,route===auth?'ApiKey '+key:'Bearer '+token);
     }
-    assert.doesNotMatch(state.content+logs.join(' '),/DO_NOT_EXPORT|OFFLINE_TEST_ONLY|startLatitude|mock\.test/);
+    assert.doesNotMatch(state.content+logs.join(' '),/DO_NOT_EXPORT|OFFLINE_TEST_ONLY|GOOGLE_OFFLINE_TOKEN|startLatitude|mock\.test/);
   }
-  return {ctx,state,p,temp,calls,key,checkTraffic};
+  return {ctx,state,p,temp,calls,driveCalls,key,checkTraffic};
 }
 
 function exercise(cfg,other){
   const {ctx,state,p,temp,calls,key,checkTraffic}=sandbox(cfg);
   const setup=()=>ctx[cfg.setup]();
   state.other=true;assert.throws(setup,/NAME_EXISTS/);state.other=false;
+  state.incompleteSearch=true;assert.throws(setup,/NAME_EXISTS/);state.incompleteSearch=false;
   assert.equal(setup(),'PRIVATE_TARGET_OK');setup();assert.equal(state.created,1);
   assert.throws(()=>ctx[other.setup](),/REGION_LOCKED/);
   assert.equal(p.getProperty('region'),cfg.code);
@@ -249,38 +279,42 @@ function testDatesAndKeys(cfg){
   assert.equal(state.writes,1);
 }
 for(const cfg of regions)testDatesAndKeys(cfg);
-function placeholder(content){
-  const r=sandbox(cn);
-  r.state.content=content;
-  r.ctx.DriveApp.getFilesByName=name=>{
-    assert.equal(name,cn.name);
-    let left=1;
-    return {hasNext:()=>left>0,next(){left--;return {getId:()=>'file-CN',getSize:()=>Buffer.byteLength(content)}}};
-  };
-  return r;
+// The scope cannot read an arbitrary existing file. The only accepted target is
+// a file created by this project, still app-authorized, owner-only and intact.
+for(const cfg of regions){
+  const {ctx,state,p,calls,driveCalls}=sandbox(cfg);
+  p.setProperties({region:cfg.code,targetId:'unrelated-private-file'});
+  assert.throws(()=>ctx.probeCloud(),/SYNC_SERVICE_ERROR/);
+  assert.equal(calls.length+driveCalls.length,0);
+  p.deleteProperty('region');p.deleteProperty('targetId');
+  assert.equal(ctx[cfg.setup](),'PRIVATE_TARGET_OK');
+  const marker=state.marker, reads=driveCalls.length;
+  state.marker=null;
+  assert.throws(()=>ctx.probeCloud(),/DRIVE_BINDING/);
+  state.marker={...marker,garminSyncProject:'another-project'};
+  assert.throws(()=>ctx.probeCloud(),/DRIVE_BINDING/);
+  state.marker={...marker,garminSyncRegion:'wrong-region'};
+  assert.throws(()=>ctx.probeCloud(),/DRIVE_BINDING/);
+  state.marker=marker;state.appAuthorized=false;
+  assert.throws(()=>ctx.probeCloud(),/DRIVE_BINDING/);
+  state.appAuthorized=true;state.shared=true;
+  assert.throws(()=>ctx.probeCloud(),/NOT_OWNER_ONLY/);
+  assert.equal(driveCalls.length,reads);
+  assert.equal(calls.length,0);
+  state.shared=false;state.mediaStatus=403;
+  assert.throws(()=>ctx[cfg.setup](),/DRIVE_READ/);
+  state.mediaStatus=200;state.mediaOverride='external modification';
+  assert.throws(()=>ctx[cfg.setup](),/FILE_CHANGED/);
+  state.mediaOverride=null;
+  assert.equal(ctx[cfg.setup](),'PRIVATE_TARGET_OK');
+  assert.equal(state.created,1);assert.equal(state.writes,0);
+  assert.equal(typeof ctx.bindChinaPlaceholder,'undefined');
 }
-const prior=placeholder(['Garmin Connect 中国区 | 训练和健康摘要',
-  '等待佳明授权，尚无真实数据。当前文件仅用于检查手机能否从 Google Drive 读取。','连接检查 MOCK_ONLY'].join('\n'));
-assert.equal(prior.ctx.bindChinaPlaceholder(),'CN_PLACEHOLDER_BOUND');
-assert.equal(prior.state.created+prior.state.writes+prior.calls.length,0);
-assert.match(prior.ctx.probeCloud(),/CN GarminCN-Training/);
-prior.temp.setProperty(cn.temp,prior.key);
-assert.equal(prior.ctx.importKeyAndPreview(),'READ_ONLY');
-assert.equal(prior.ctx.controlledWrite(),'VERIFIED');
-assert.equal(prior.state.created,0);
-assert.equal(prior.state.writes,1);
-const refused=placeholder('Existing workout');
-assert.throws(()=>refused.ctx.bindChinaPlaceholder(),/NOT_PLACEHOLDER/);
-assert.equal(refused.p.getProperty('targetId'),null);
-assert.equal(refused.state.created+refused.state.writes+refused.calls.length,0);
-assert.throws(()=>prior.ctx.bindChinaPlaceholder(),/REGION_LOCKED/);
 assert.equal(exercise(cn,globalConfig),exercise(globalConfig,cn));
 for(const cfg of regions)missingOnFirstRun(cfg);
-// An older Global installation has no region property. It must stay Global.
+// Older unmarked installations cannot be silently adopted.
 const v1=sandbox(globalConfig);
 assert.equal(v1.ctx.createTarget(),'PRIVATE_TARGET_OK');
 v1.p.deleteProperty('region');
-assert.throws(()=>v1.ctx.createChinaTarget(),/REGION_LOCKED/);
-assert.match(v1.ctx.probeCloud(),/GARMIN_REACHABLE/);
-v1.checkTraffic();
-console.log('PASS: CN + Global, region isolation, legacy binding, data parity, privacy, retries, rate limits, triggers');
+assert.throws(()=>v1.ctx.probeCloud(),/NO_TARGET/);
+console.log('PASS: CN + Global, file-scoped Drive API, region isolation, denied adoption, privacy, data parity, retries, rate limits, triggers');

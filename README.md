@@ -1,5 +1,7 @@
 # Garmin Connect → Google Drive → ChatGPT
 
+> **Least-privilege fork:** the Apps Script requests [Google Drive `drive.file`](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), not full Drive access. It creates and updates one app-authorized, private text file. See the security and migration notes below. This fork has offline mock-test coverage; live Google/Garmin authorization and scheduled execution still need verification.
+
 ## 中文简介
 
 手表同步到 Garmin Connect 中国区或国际区后，Google Apps Script 每 15 分钟通过佳明官方 Personal API 检查训练变化，早晚刷新健康指标，并把最近 30 天的摘要写入 Google Drive 中的同一份私有 TXT。打开手机 ChatGPT，选择 Google Drive，就能问「我上次跑了多远？最近一周的睡眠和夜间 HRV 有什么变化？」
@@ -12,7 +14,7 @@ Once your watch syncs with Garmin Connect (China or Global), Google Apps Script 
 
 The sync runs in Google’s cloud even when your computer is off. It requires no OpenAI API key and uses no GPT tokens. Your usual ChatGPT usage limits and app permissions apply when you ask questions.
 
-Use **one private project per region**. Run `createChinaTarget` for China or `createGlobalTarget` for Global. Check the region code in `probeCloud` before entering a key. The China workflow has been tested with a real account through Drive readback and scheduled execution. Verification on the phone is still pending.
+Use **one private project per region**. Run `createChinaTarget` for China or `createGlobalTarget` for Global. Check the region code in `probeCloud` before entering a key. The upstream China workflow was tested with real accounts; the file-scoped fork has not yet been tested against live Google or Garmin services.
 
 [复制给 Codex 配置](./CODEX.md) · [从零复盘与小红书图文稿](./XIAOHONGSHU.md) · [脚本源码](./apps-script/Code.gs) · [权限清单](./apps-script/appsscript.json)
 
@@ -30,9 +32,9 @@ Use **one private project per region**. Run `createChinaTarget` for China or `cr
 
 **只需要一列，就只配置一列。** 地区以能看到目标运动的账号和密钥签发站点为准。手机语言、居住地、邮箱后缀都不足以判定。项目建档后绑定地区，后续不会自动改用另一站点。脚本无法从密钥文字判断签发地，务必先核实来源。
 
-**已有国际区同步，想再加中国区？** 保留原项目，另建私有项目运行 `createChinaTarget`。两个项目互不写入对方的文件。旧版公开模板的 `createTarget` 仍是国际区入口，旧版已绑定的国际区项目可沿用原文件和用户属性。不要把两组密钥放在同一项目里。
+**已有国际区同步，想再加中国区？** 保留原项目，另建私有项目运行 `createChinaTarget`。两个项目互不写入对方的文件。`createTarget` 仍是国际区入口。此分支要求新建独立项目和新摘要，不接管旧版文件或用户属性。不要把两组密钥放在同一项目里。
 
-**中国区验证范围**　已核对[中国区参考源码](https://github.com/williamslay/Garmin-China-Data-GPT-Sync)的请求路径，并在真实中国区账号上验证了活动和健康取数、私有文件原位更新、SHA-256 校验、Drive 读回、无变化跳过写入及 Google 时间驱动执行。部分睡眠记录的日期无法确认，已逐条跳过并注明。中国区手机端逐项对照仍待验收。中国区数据将经 Google 处理并保存到 Drive，选择 ChatGPT 读取时也会提供给该服务。请先确认同意这种处理方式，且能使用相关服务。
+**上游中国区验证范围（非本分支实测）**　已核对[中国区参考源码](https://github.com/williamslay/Garmin-China-Data-GPT-Sync)的请求路径，并在真实中国区账号上验证了活动和健康取数、私有文件原位更新、SHA-256 校验、Drive 读回、无变化跳过写入及 Google 时间驱动执行。部分睡眠记录的日期无法确认，已逐条跳过并注明。中国区手机端逐项对照仍待验收。中国区数据将经 Google 处理并保存到 Drive，选择 ChatGPT 读取时也会提供给该服务。请先确认同意这种处理方式，且能使用相关服务。
 
 ## 国际区手机示例 · Global mobile preview
 
@@ -69,7 +71,7 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 3. 在上表对应地区的密钥页检查是否有可用的 Personal API Key，按需自行创建并妥善保存。[官方入门](https://developer.garmin.com/gc-developer-program/personal/personal-api/)和 [FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)说明了期限、撤销和限流。请勿把密钥交给作者、Codex 或任何聊天窗口。
 4. 仅处理本人的数据，个人非商业使用。请先阅读 Garmin 条款、Google 和 ChatGPT 的数据处理设置，确认自己愿意让对应服务处理这些数据。脚本运行受 [Google 配额](https://developers.google.com/apps-script/guides/services/quotas)与佳明限流约束。本项目无需开通付费 API。
 
-**已有自动同步或同名文件？** 先核对原有流程。默认建档遇到同名文件会停止。只有早期版本留下的中国区连接检查占位文件可使用下方的专用绑定步骤。不要为了绕过检查删除或公开现有数据。
+**已有自动同步或同名文件？** 请在 Drive 网页人工检查。同名文件可能不在此应用的授权范围内，脚本无法发现它。此分支仅创建新文件，拒绝接管旧文件（包括旧中国区占位文件）。有冲突先停止，不要删除、公开或覆盖已有数据。
 
 ## 安装
 
@@ -79,7 +81,7 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 在 [Apps Script](https://script.google.com/home) 新建独立项目，按上表命名。确认项目在自己的云盘中，只有本人可访问。将 [Code.gs](./apps-script/Code.gs) 全文替换默认代码。打开「项目设置」，勾选显示 `appsscript.json` 清单文件，返回编辑器，用 [appsscript.json](./apps-script/appsscript.json) 替换默认清单，保存。服务栏应出现 Drive v3。使用默认 Google Cloud 项目即可。
 
-**先了解权限，再授权。** 清单申请整个 Drive 的读写权限、访问外部服务、管理本项目触发器。模板只检查项目、查找同名文件、创建并更新绑定的摘要，外部请求只发往绑定地区的佳明 API 主机。Google 的 Drive 授权范围大于实际用途。自行审查源码、开发者身份和授权范围，任何一项不符都应停止。无需发布为网站或开放匿名访问。
+**先了解权限，再授权。** 清单使用 `drive.file`（本应用创建或明确授权的文件），而非整个 Drive 的读写权限；另需外部请求与管理本项目触发器。首次创建摘要时写入应用私有项目标识和地区；每次读取或写入检查绑定、所有权、共享状态、类型与校验值。Google OAuth 令牌仅发送给固定 Google Drive API，佳明密钥和令牌仅发送给绑定地区的官方佳明 API。脚本无法使用此范围检查自身项目的共享状态，必须由本人在 Apps Script/Drive 确认项目私有。无需公开部署。
 
 ### 2. 初始化并探测
 
@@ -90,7 +92,7 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 | 1 | 中国区运行 `createChinaTarget`，国际区运行 `createGlobalTarget` | 首次由本人完成 Google 授权。`PRIVATE_TARGET_OK` 表示已创建并绑定对应的私有文件，初始正文只有 `GARMIN_SYNC_PENDING` |
 | 2 | `probeCloud` | `PRIVATE_DRIVE_OK GARMIN_REACHABLE`。这里的 400 或 401 来自特意不带密钥的探测，只证明接口可达。核对日志末尾的地区代码和文件名，不匹配就停下 |
 
-**仅供旧中国区占位文件迁移**　若已确认云盘内恰有一份私有 `GarminCN-Training.txt`，正文只有原版“等待佳明授权，尚无真实数据”的三行连接检查，且没有其他写入者，可在全新项目用 `bindChinaPlaceholder` 代替第 1 步。收到 `CN_PLACEHOLDER_BOUND` 再运行 `probeCloud`。绑定时不写文件。真实摘要、修改过的正文、非私有或重名文件都会被拒绝。
+**旧版迁移**　不要将旧版 `targetId` 或属性复制过来。`bindChinaPlaceholder` 已移除。先在旧项目停用定时同步（仅在本人确认后），保留原数据供回退；检查同名文件并处理冲突后，以新的私有 Apps Script 创建新摘要。若过去授权过完整 Drive，请在 Google 帐号的第三方应用访问中撤销旧项目的授权；不要误撤销其他应用。
 
 ### 3. 由本人输入密钥
 
@@ -128,11 +130,11 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 
 | 看到的提示 | 怎么处理 |
 | --- | --- |
-| `NAME_EXISTS` / `NO_TARGET` | 存在同名文件或尚未绑定。先确认是否已有项目。新装按地区建档，勿删除旧档。既有同名文件即使是空占位也不会被自动接管。`NOT_PLACEHOLDER` 表示不满足旧版迁移条件 |
+| `NAME_EXISTS` / `NO_TARGET` | 应用可见的重名/遗留文件或尚未绑定。另在 Drive 网页人工检查全部同名文件；勿删除旧档。此分支不会接管现有文件 |
 | `REGION_LOCKED` / `KEY_REGION` | 地区或临时属性名不匹配。检查探测结果。另一区须用独立项目，清除误放的临时属性并核对密钥来源 |
 | `PROBE_403` / `NETWORK` | 检查所选站点和 Google 云端网络。不要改域名试送密钥 |
 | `HEALTH_UNAVAILABLE` | 接口缺失或日期不明导致旧指标可能丢失，先保留旧摘要。首次遇到无效日期时会跳过该条并标明缺失，不按数组顺序推算日期 |
-| `NOT_OWNER_ONLY` / `DRIVE_TARGET` | 核对项目和文件是否仅本人可见、名称与类型正确且未进回收站。不要开放共享来解决权限错误 |
+| `NOT_OWNER_ONLY` / `DRIVE_TARGET` / `DRIVE_BINDING` / `DRIVE_READ` | 核对新项目和绑定摘要是否仅本人可见、标识和地区一致、授权有效、名称与类型正确且未进回收站。不要扩大授权或共享来解决错误 |
 | `NO_KEY` / `GARMIN_401` / `GARMIN_403` | 检查对应地区密钥、期限、授权。若已运行，先执行 `stopCloud`，再由本人按步骤 3～7 更新。请勿向他人提供 Key |
 | `NO_DATA` / `HEALTH_EMPTY` / `ACTIVITIES_EMPTY` | 核对对应地区最近 30 天记录，等待设备同步。整体空数据保护不代表各项指标一定完整 |
 | `GARMIN_429` / `COOLDOWN` | 已限流，留出冷却时间，避免连续手工重试 |
@@ -147,9 +149,25 @@ API 时长、总经过和移动时间分别保留，不用其中一个补另一�
 ## 开发与验证
 
 - 公开模板采用自写 Apps Script，无需 Python、Cloudflare、MCP 服务器或任何第三方登录库。离线测试可选用 Node.js 18+ 执行 `node tests/smoke.cjs`，只使用模拟数据。
-- 自用原型已完成国际区取数、原位写入、校验和定时执行。手机端示例来自国际区，不能代替中国区验收。电脑关机后新增运动的端到端延迟仍待实测。
-- 自用原型保留了从 Windows 迁移的部分 FIT 快照。公开模板已通过双区离线测试。中国区实测使用了绑定已有空白占位文件的流程。新建文件分支由模拟测试覆盖。
+- 上游原型曾实测国际区和中国区；本分支的 file-scoped API 仅经过双区离线模拟测试，真实授权、Drive 读写、定时触发器和手机读取需要本人验收。
+- 离线测试验证 OAuth scope、应用创建文件绑定、拒绝旧文件、地区隔离、权限检查、校验、重试和限流。
 - 提交问题时请隐去个人健康数据、密钥、属性值和私人链接。
+
+## Restricted Drive permissions (English)
+
+The manifest requests **only three scopes**:
+
+- `drive.file` — create and edit files this application created or that the user explicitly opened/authorized for it. The script itself accepts only its newly created, project- and region-marked summary, and never adopts or deletes another file.
+- `script.external_request` — contact Garmin's official regional Personal API and Google's fixed Drive media endpoint.
+- `script.scriptapp` — create and stop its 15-minute time trigger.
+
+There is no full-Drive read/write scope and no `DriveApp` calls. The file metadata is checked before read/write; the script fails if it is not private, owner-only, app-authorized, correctly bound, or has changed unexpectedly. `drive.file` is a file-level grant, not a one-file-only OAuth scope; do not explicitly authorize other files for this app.
+
+**Fresh setup only.** On your personal account, open Google Drive and check manually for an existing summary or sync. A file-scoped app cannot see arbitrary same-named files. Create a new private standalone Apps Script, paste `apps-script/Code.gs` and the manifest, enable advanced Drive v3, and manually verify the project's sharing is Restricted/owner-only. Do not share the project: an editor can modify code to access the saved Garmin key. No web deployment is needed. The original broad-scope project (if installed previously) should be stopped and its Google consent revoked separately, with your approval; preserve historical files. This fork cannot bind old placeholders.
+
+Run `createGlobalTarget` (or `createChinaTarget` for CN), then `probeCloud`. Review the Google consent screen; stop if it requests full Drive access. Enter the region-specific Garmin Personal API key yourself as the temporary script property listed above; never put it in GitHub, logs, or chat. Run `importKeyAndPreview`, `controlledWrite` within 30 minutes, verify the summary and privacy in Drive, and only then `startCloud`. Confirm a time-driven `cloudTick` completes. Use `stopCloud` to pause. This fork does not change ChatGPT's own Google Drive connection permissions.
+
+The project keeps the upstream timezone and data format; no real health data or credentials were used to test this fork.
 
 ## 用过哪些 GitHub 项目
 

@@ -1,4 +1,6 @@
 // Standalone, owner-only Apps Script. No deployment or inbound endpoint.
+// The manifest grants drive.file only. Never use DriveApp or request whole-Drive access.
+// Keep the Apps Script project private; the scope cannot inspect its sharing settings.
 // One region per standalone project. Endpoints are never supplied by users or responses.
 const REGIONS_=Object.freeze({
   CN:Object.freeze({code:'CN',label:'中国区',name:'GarminCN-Training.txt',
@@ -9,8 +11,6 @@ const REGIONS_=Object.freeze({
 function region_(){
   const p=props_(),code=p.getProperty('region');
   if(code==='CN'||code==='GLOBAL')return REGIONS_[code];
-  // v1 only supported Global. meta_(false) also checks the old file name before any request.
-  if(!code && p.getProperty('targetId') && !p.getProperty('garminCnKey'))return REGIONS_.GLOBAL;
   throw Error('SYNC_NO_TARGET');
 }
 const AUTH_='/personalapitoken-service/personal-api/personal-api-key/token';
@@ -31,48 +31,39 @@ function createChinaTarget(){return createTarget_('CN');}
 function createGlobalTarget(){return createTarget_('GLOBAL');}
 // Older instructions call createTarget for Global.
 function createTarget(){return createGlobalTarget();}
+function projectId_(){
+  const id=ScriptApp.getScriptId();
+  check_(typeof id==='string' && /^[A-Za-z0-9_-]+$/.test(id),'PROJECT_ID');
+  return id;
+}
 function createTarget_(code){
   return safe_(()=>{
-    meta_(true);
-    const p=props_(),cfg=REGIONS_[code];
+    const p=props_(),cfg=REGIONS_[code],project=projectId_();
     if(p.getProperty('region')||p.getProperty('targetId')){
       check_(region_().code===code,'REGION_LOCKED');
     }
     if(!p.getProperty('targetId')){
       check_(!p.getProperty('published') && !p.getProperty('enabled') &&
         !p.getProperty('garminKey') && !p.getProperty('garminCnKey'),'MISSING_BINDING');
-      check_(!DriveApp.getFilesByName(cfg.name).hasNext(),'NAME_EXISTS');
-      const file=DriveApp.createFile(cfg.name,PENDING_,'text/plain');
-      p.setProperties({region:code,targetId:file.getId()});
+      // drive.file can only list files authorized for this app. Users must separately
+      // check their Drive for conflicting files. Never adopt a same-name file.
+      const existing=Drive.Files.list({
+        q:"trashed = false and (name = '"+cfg.name+"' or appProperties has { key='garminSyncProject' and value='"+project+"' })",
+        fields:'nextPageToken,incompleteSearch,files(id)',pageSize:1,spaces:'drive'
+      });
+      check_(existing.incompleteSearch!==true && Array.isArray(existing.files) &&
+        !existing.files.length && !existing.nextPageToken,'NAME_EXISTS');
+      const file=Drive.Files.create({
+        name:cfg.name,mimeType:'text/plain',
+        appProperties:{garminSyncProject:project,garminSyncRegion:code}
+      },Utilities.newBlob(PENDING_,'text/plain',cfg.name),{fields:'id'});
+      check_(file && typeof file.id==='string' && /^[A-Za-z0-9_-]+$/.test(file.id),'DRIVE_TARGET');
+      p.setProperties({region:code,targetId:file.id});
     }
-    const m=meta_(false);
+    const m=meta_();
     check_(m.sha256Checksum===baseline_(),'BASELINE_CHANGED');
     data_(m);
-    if(!p.getProperty('region'))p.setProperty('region',code);
     return 'PRIVATE_TARGET_OK';
-  });
-}
-// Opt-in migration for the former China connectivity check. Cannot attach a real report.
-function bindChinaPlaceholder(){
-  return safe_(()=>{
-    meta_(true);
-    const p=props_(),cfg=REGIONS_.CN;
-    check_(!['region','targetId','published','initialSha','enabled','garminKey','garminCnKey']
-      .some(k=>p.getProperty(k)),'REGION_LOCKED');
-    const files=DriveApp.getFilesByName(cfg.name);
-    check_(files.hasNext(),'NO_TARGET');
-    const file=files.next();
-    check_(!files.hasNext(),'NAME_EXISTS');
-    const id=file.getId(),m=meta_(false,id,cfg);
-    check_(file.getSize()<=512,'NOT_PLACEHOLDER');
-    const old=data_(m).replace(/\r\n/g,'\n').trim();
-    const lines=old.split('\n');
-    check_(lines.length===3 && lines[0]==='Garmin Connect 中国区 | 训练和健康摘要' &&
-      lines[1]==='等待佳明授权，尚无真实数据。当前文件仅用于检查手机能否从 Google Drive 读取。' &&
-      /^连接检查 [A-Za-z0-9_-]{6,64}$/.test(lines[2]),'NOT_PLACEHOLDER');
-    check_(same_(m,meta_(false,id,cfg)),'CONFLICT');
-    p.setProperties({targetId:id,region:cfg.code,initialSha:m.sha256Checksum});
-    return 'CN_PLACEHOLDER_BOUND';
   });
 }
 let nextRequest_=0;
@@ -99,17 +90,27 @@ function owned_(m,id){
   check_(m.id===id && m.ownedByMe===true && m.trashed===false && m.shared===false &&
     !m.driveId && Array.isArray(p) && p.length===1 && p[0].type==='user' && p[0].role==='owner','NOT_OWNER_ONLY');
 }
-function meta_(project,candidateId,candidateRegion){
-  const id=project?ScriptApp.getScriptId():(candidateId||targetId_());
-  const m=Drive.Files.get(id,{fields:'id,name,ownedByMe,mimeType,shared,trashed,driveId,permissions(type,role),sha256Checksum,version,capabilities(canEdit)'});
+function meta_(){
+  const id=targetId_(),cfg=region_();
+  const m=Drive.Files.get(id,{fields:'id,name,ownedByMe,mimeType,shared,trashed,driveId,permissions(type,role),sha256Checksum,version,capabilities(canEdit,canDownload),appProperties,isAppAuthorized'});
   owned_(m,id);
-  if(project)check_(m.mimeType==='application/vnd.google-apps.script','PROJECT_TYPE');
-  else check_(m.name===(candidateRegion||region_()).name && m.mimeType==='text/plain' && m.capabilities.canEdit &&
-    m.version && /^[a-f0-9]{64}$/.test(m.sha256Checksum),'DRIVE_TARGET');
+  // Refuse pre-existing/migrated files or a target belonging to another script.
+  check_(m.isAppAuthorized===true && m.appProperties?.garminSyncProject===projectId_() &&
+    m.appProperties?.garminSyncRegion===cfg.code,'DRIVE_BINDING');
+  check_(m.name===cfg.name && m.mimeType==='text/plain' && m.capabilities?.canEdit===true &&
+    m.capabilities?.canDownload===true && m.version && /^[a-f0-9]{64}$/.test(m.sha256Checksum),'DRIVE_TARGET');
   return m;
 }
 function data_(m){
-  const s=DriveApp.getFileById(m.id).getBlob().getDataAsString('UTF-8');
+  check_(m.id===targetId_(),'DRIVE_BINDING');
+  // Advanced Drive service does not reliably return media blobs. Use Google's
+  // documented alt=media endpoint with the same file-scoped OAuth token.
+  const response=UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(m.id)+'?alt=media',{
+    method:'get',muteHttpExceptions:true,followRedirects:false,validateHttpsCertificates:true,
+    headers:{Authorization:'Bearer '+ScriptApp.getOAuthToken()}
+  });
+  check_(response.getResponseCode()===200,'DRIVE_READ');
+  const s=response.getContentText('UTF-8');
   check_(hash_(s)===m.sha256Checksum,'FILE_CHANGED');
   return s;
 }
@@ -119,7 +120,7 @@ function write_(before,text){
   check_(text.startsWith('Garmin Connect '+cfg.label+' | ') && !/(Bearer\s|ApiKey\s|password|authorization|position_lat|position_long)/i.test(text),'CONTENT');
   check_(Utilities.newBlob(text).getBytes().length<9000000,'SIZE');
   for(let n=0;n<2;n++){
-    const current=meta_(false);
+    const current=meta_();
     if(current.sha256Checksum===expected)return expected;
     check_(same_(current,before),'CONFLICT');
     let timeout=false;
@@ -131,7 +132,7 @@ function write_(before,text){
     }
     for(let k=0;k<3;k++){
       if(k || timeout)Utilities.sleep(1000*(k+1));
-      const after=meta_(false);
+      const after=meta_();
       if(after.sha256Checksum===expected)return expected;
       check_(same_(after,before),'CONFLICT');
     }
@@ -313,8 +314,8 @@ function compose_(r,acts,health,old,missing=[],skipped=[]){
 function sync_(mode,candidate){
   const p=props_(),r=range_(new Date());
   if(mode==='auto')check_(p.getProperty('enabled')==='yes','NOT_ACTIVE');
-  meta_(true);
-  const before=meta_(false);
+
+  const before=meta_();
   const ref=baseline_();
   check_(before.sha256Checksum===ref,'EXTERNAL_CHANGE');
   const token=token_(p,candidate);
@@ -350,11 +351,11 @@ function sync_(mode,candidate){
   p.deleteProperty('preview');
   return 'VERIFIED';
 }
-// No key is needed here. Verify the Drive service, project visibility and Garmin reachability.
+// No key is needed here. Verify the bound private summary and Garmin reachability.
 function probeCloud(){
   return safe_(()=>{
-    meta_(true);
-    const target=meta_(false);
+
+    const target=meta_();
     const cfg=region_();
     const res=UrlFetchApp.fetch(cfg.api+AUTH_,{method:'post',muteHttpExceptions:true,followRedirects:false,validateHttpsCertificates:true});
     check_([400,401].includes(res.getResponseCode()),'PROBE_'+res.getResponseCode());
@@ -384,10 +385,10 @@ function importKeyAndPreview(){
 function controlledWrite(){return safe_(()=>sync_('first'));}
 function startCloud(){
   return safe_(()=>{
-    meta_(true);
+
     const p=props_();
     check_(!p.getProperty('preview'),'PREVIEW_PENDING');
-    check_(p.getProperty('published')===meta_(false).sha256Checksum && !!p.getProperty('signature'),'CONTROLLED_WRITE_REQUIRED');
+    check_(p.getProperty('published')===meta_().sha256Checksum && !!p.getProperty('signature'),'CONTROLLED_WRITE_REQUIRED');
     const jobs=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='cloudTick');
     check_(jobs.length<=1,'DUPLICATE_TRIGGER');
     if(!jobs.length)ScriptApp.newTrigger('cloudTick').timeBased().everyMinutes(15).create();
