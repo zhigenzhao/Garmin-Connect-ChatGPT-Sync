@@ -16,6 +16,7 @@ function region_(){
 const AUTH_='/personalapitoken-service/personal-api/personal-api-key/token';
 const ZONE_='Asia/Shanghai';
 const NA_='—';
+const SUMMARY_SCHEMA_=2;
 const PENDING_='GARMIN_SYNC_PENDING';
 function baseline_(){
   const p=props_();
@@ -268,21 +269,111 @@ function health_(token,r,missing=[],skipped=[]){
       }
       if(day<r.first||day>r.last)continue;
       check_(!seen.has(day),'DUPLICATE_DAY');seen.add(day);
-      const out=days[day]||(days[day]=Array(22).fill(null));
+      const out=days[day]||(days[day]=Array(36).fill(null));
       const record=offset===3 && item.dailySleepDTO ? {...item.dailySleepDTO,...item}:item;
       fields.forEach((f,i)=>out[offset+i]=number_(record,...f.split('|')));
       if(offset===0){
         ['heartRate.minValue','heartRate.maxValue','stress.maxLevel','bodyBattery.minValue',
          'bodyBattery.maxValue','bodyBattery.latestValue'].forEach((f,i)=>out[9+i]=number_(item,f));
+        const extra=['calories.burnedTotal|totalKilocalories','calories.burnedActive|activeKilocalories',
+          'calories.burnedResting|bmrKilocalories','calories.consumedValue|consumedKilocalories',
+          'hydration.consumedInFractionalMl','intensityMinutes.moderate|moderateIntensityMinutes',
+          'intensityMinutes.vigorous|vigorousIntensityMinutes','respiration.avgValue|averageRespirationValue',
+          'pulseOx.avgValue|averageSpO2'];
+        extra.forEach((f,i)=>out[22+i]=number_(item,...f.split('|')));
       }else if(offset===3){
         ['deepSleepSeconds','lightSleepSeconds','remSleepSeconds','awakeSleepSeconds','napTimeSeconds','avgHeartRate']
           .forEach((f,i)=>out[15+i]=number_(record,f));
+        out[31]=number_(record,'averageRespirationValue');
+        out[32]=number_(record,'averageSpO2Value');
       }else if(offset===5)out[21]=number_(item,'lastNight5MinHigh');
+    }
+  }
+  // Garmin documents kilograms; some device/service records have historically returned grams.
+  // Accept only unambiguous adult weight ranges; never guess from an invalid value.
+  const weight=request_('/weight-service/weight/range/'+r.first+'/'+r.last,token,{},true);
+  if(weight===null)missing.push('体重');
+  else{
+    const rows=Array.isArray(weight)?weight:weight.dailyWeightSummaries;
+    check_(Array.isArray(rows),'WEIGHT_FORMAT');
+    const seen=new Set();
+    for(const item of rows){
+      const day=calendarDay_({calendarDate:item?.summaryDate??item?.calendarDate},0);
+      if(!day){if(!skipped.includes('体重'))skipped.push('体重');continue;}
+      if(day<r.first||day>r.last)continue;
+      check_(!seen.has(day),'DUPLICATE_WEIGHT_DAY');seen.add(day);
+      const latest=item.latestWeight??item;
+      const kg=weightKg_(number_(latest,'weight'));
+      const fat=number_(latest,'bodyFat');
+      if(kg==null && number_(latest,'weight')!=null){if(!skipped.includes('体重'))skipped.push('体重');}
+      const out=days[day]||(days[day]=Array(36).fill(null));
+      out[33]=kg;
+      out[34]=fat!=null&&fat>0&&fat<=100?fat:null;
+    }
+  }
+  const vo2=request_('/metrics-service/metrics/maxmet/daily/'+r.first+'/'+r.last,token,{},true);
+  if(vo2===null)missing.push('VO2max');
+  else{
+    check_(Array.isArray(vo2),'VO2_FORMAT');
+    const seen=new Set();
+    for(const item of vo2){
+      const record=item?.generic;
+      if(!record)continue;
+      const day=calendarDay_(record,0);
+      if(!day){if(!skipped.includes('VO2max'))skipped.push('VO2max');continue;}
+      if(day<r.first||day>r.last)continue;
+      check_(!seen.has(day),'DUPLICATE_VO2_DAY');seen.add(day);
+      const v=number_(record,'vo2MaxPreciseValue','vo2MaxValue');
+      if(v!=null&&v>0&&v<=100)(days[day]||(days[day]=Array(36).fill(null)))[35]=v;
     }
   }
   return Object.keys(days).sort().reverse().filter(d=>days[d].some(v=>v!=null)).map(d=>[d,...days[d]]);
 }
-function compose_(r,acts,health,old,missing=[],skipped=[]){
+function weightKg_(v){
+  if(v!=null&&v>=20&&v<=500)return v;
+  if(v!=null&&v>=20000&&v<=500000)return Math.round(v)/1000;
+  return null;
+}
+function zoneRows_(token){
+  const rows=request_('/biometric-service/heartRateZones/v2',token,{generateDefaults:false},true);
+  if(rows===null)return ['心率区间接口不可用'];
+  check_(Array.isArray(rows),'ZONES_FORMAT');
+  return rows.filter(z=>z&&typeof z.sport==='string'&&/^[a-z0-9_ -]{1,40}$/i.test(z.sport))
+    .map(z=>row_([z.sport,...['restingHeartRateUsed','lactateThresholdHeartRateUsed','zone1Floor','zone2Floor','zone3Floor','zone4Floor','zone5Floor','maxHeartRateUsed'].map(k=>number_(z,k))]));
+}
+function splitRows_(token,activities,old){
+  // Preserve previously fetched summaries for unchanged activities; only the 12 newest
+  // relevant workouts. No names, coordinates, notes, or whole FIT files are exported.
+  const cached=new Map();
+  for(const line of old.split(/\r?\n/)){
+    const m=line.match(/^SPLIT \| ([1-9]\d{0,19}) \| ([a-f0-9]{64}) \| (.*)$/);
+    if(m&&/^[0-9. |—]+$|^(?:NONE|UNAVAILABLE)$/.test(m[3])){
+      const key=m[1]+'|'+m[2];
+      if(!cached.has(key))cached.set(key,[]);
+      cached.get(key).push(line);
+    }
+  }
+  const rows=[];
+  for(const act of activities.filter(a=>/run|walk|hiking|cycling|rowing|fitness|cardio|training|multisport/i.test(a.values[1]||'')).slice(0,12)){
+    const sig=hash_(JSON.stringify(act.values)),key=act.id+'|'+sig;
+    const prefix='SPLIT | '+act.id+' | '+sig+' | ';
+    const prev=cached.get(key);
+    if(prev?.length&&!prev.some(l=>l.endsWith('UNAVAILABLE'))){rows.push(...prev);continue;}
+    const detail=request_('/activity-service/activity/'+act.id,token,{},true);
+    if(detail===null){rows.push(prefix+'UNAVAILABLE');continue;}
+    check_(String(detail.activityId)===act.id,'SPLIT_ACTIVITY');
+    const splits=detail.splitSummaries??[];
+    check_(Array.isArray(splits),'SPLIT_FORMAT');
+    if(!splits.length){rows.push(prefix+'NONE');continue;}
+    for(let i=0;i<Math.min(200,splits.length);i++){
+      const v=splits[i];
+      rows.push(prefix+row_([i+1,...['distance','duration','movingDuration','averageHR','maxHR',
+        'averageSpeed','averageRunCadence','averagePower','elevationGain'].map(k=>number_(v,k))]));
+    }
+  }
+  return rows;
+}
+function compose_(r,acts,health,old,missing=[],skipped=[],zones=[],splits=[]){
   check_(acts.length||health.length,'NO_DATA');
   const oldRows=old.split(/\r?\n/).filter(s=>/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \| /.test(s)&&s.slice(0,10)>=r.first);
   const oldDays=old.split(/\r?\n/).filter(s=>/^\d{4}-\d\d-\d\d \| (?:\d|—)/.test(s)&&s.slice(0,10)>=r.first);
@@ -291,8 +382,8 @@ function compose_(r,acts,health,old,missing=[],skipped=[]){
   // Do not silently drop older measurements if an endpoint disappears.
   const nextDays=new Map(health.map(row=>[row[0],row]));
   for(const source of new Set([...missing,...skipped])){
-    const columns={'日常':[1,2,3,10,11,12,13,14,15],'睡眠':[4,5,16,17,18,19,20,21],
-      'HRV':[6,7,22],'身体电量':[8,9]}[source];
+    const columns={'日常':[1,2,3,10,11,12,13,14,15,23,24,25,26,27,28,29,30,31],'睡眠':[4,5,16,17,18,19,20,21,32,33],
+      'HRV':[6,7,22],'身体电量':[8,9],'体重':[34,35],'VO2max':[36]}[source];
     check_(!oldDays.some(row=>{
       const values=row.split(' | ');
       const next=nextDays.get(values[0]);
@@ -306,8 +397,9 @@ function compose_(r,acts,health,old,missing=[],skipped=[]){
     ...(skipped.length?['已跳过日期缺失或无效的记录（'+skipped.join('、')+'），未推算日期。']:[]),
     '','训练记录','当地开始时间 | 运动类型 | 距离(m) | API 计时(s) | 平均心率(bpm) | 最高心率(bpm) | 爬升(m) | 热量(kcal) | 有氧效果 | 无氧效果 | 训练负荷 | 总经过(s) | 移动(s) | 步频(步/分) | 步幅(cm) | 功率(W) | 触地(ms) | 垂直振幅(cm) | 垂直比(%) | VO₂max(ml/kg/min) | Z1(s) | Z2(s) | Z3(s) | Z4(s) | Z5(s) | 活动ID',
     ...acts.map(a=>row_([...a.values,a.id])),'','每日健康',
-    '日期 | 步数 | 静息心率(bpm) | 平均压力 | 睡眠(s) | 睡眠评分 | 夜间HRV(ms) | 周均HRV(ms) | 身体电量增加 | 身体电量消耗 | 最低心率(bpm) | 最高心率(bpm) | 最高压力 | 最低电量 | 最高电量 | 最新电量 | 深睡(s) | 浅睡(s) | REM(s) | 清醒(s) | 小睡(s) | 睡眠心率(bpm) | 最高5分钟HRV(ms)',
-    ...health.map(row_)];
+    '日期 | 步数 | 静息心率(bpm) | 平均压力 | 睡眠(s) | 睡眠评分 | 夜间HRV(ms) | 周均HRV(ms) | 身体电量增加 | 身体电量消耗 | 最低心率(bpm) | 最高心率(bpm) | 最高压力 | 最低电量 | 最高电量 | 最新电量 | 深睡(s) | 浅睡(s) | REM(s) | 清醒(s) | 小睡(s) | 睡眠心率(bpm) | 最高5分钟HRV(ms) | 总消耗(kcal) | 活动消耗(kcal) | 静息消耗(kcal) | 摄入(kcal，需记录) | 饮水(ml，需记录) | 中等强度(min) | 高强度(min) | 日均呼吸(次/min) | 日均血氧(%) | 睡眠呼吸(次/min) | 睡眠血氧(%) | 体重(kg) | 体脂(%) | 通用VO₂max(ml/kg/min)',
+    ...health.map(row_),'','当前心率区间（bpm）','运动 | 静息 | 乳酸阈值 | Z1下限 | Z2下限 | Z3下限 | Z4下限 | Z5下限 | 最大心率',...zones,
+    '','最近12项训练的API分段摘要（如有；不保证逐圈）','标记 | 活动ID | 摘要哈希 | 序号 | 距离(m) | 时间(s) | 移动(s) | 平均心率 | 最大心率 | 平均速度(m/s) | 步频 | 功率(W) | 爬升(m)',...splits];
   return main.join('\n')+'\n';
 }
 
@@ -325,13 +417,15 @@ function sync_(mode,candidate){
     p.setProperty(region_().key,candidate);
   }
   const activities=list_(token,r);
-  const sig=hash_(JSON.stringify([r.first,r.last,activities]));
+  const sig=hash_(JSON.stringify([SUMMARY_SCHEMA_,r.first,r.last,activities]));
   const refresh=r.slot && p.getProperty('slot')!==r.slot;
   if(mode==='auto' && !refresh && sig===p.getProperty('signature'))return 'NO_CHANGE';
   const old=data_(before);
   const missing=[],skipped=[];
   const health=health_(token,r,missing,skipped);
-  const text=compose_(r,activities,health,old,missing,skipped);
+  const zones=zoneRows_(token);
+  const splits=splitRows_(token,activities,old);
+  const text=compose_(r,activities,health,old,missing,skipped,zones,splits);
   if(mode==='preview'){
     check_(!p.getProperty('enabled'),'STOP_FIRST');
     const cfg=region_();

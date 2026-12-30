@@ -35,6 +35,10 @@ const activities = '/activitylist-service/activities/search/activities';
 const daily = '/usersummary-service/v2/dailysummaries';
 const sleep = '/sleep-service/sleep/dailySleepSummariesByDate';
 const hrv = '/hrv-service/hrv/daily/'+start+'/'+end;
+const weight='/weight-service/weight/range/'+start+'/'+end;
+const vo2='/metrics-service/metrics/maxmet/daily/'+start+'/'+end;
+const zones='/biometric-service/heartRateZones/v2';
+const detail='/activity-service/activity/101';
 const battery = '/wellness-service/wellness/bodyBattery/reports/daily';
 
 // Synthetic records exercise both response formats in each region.
@@ -59,6 +63,10 @@ function response(route, state){
     case sleep: return state.legacy ? {data:[{dailySleepDTO:{...rest,sleepScore:88}}]} :
       [{...rest,sleepScores:{overall:{value:88}}}];
     case hrv: return state.legacy ? variability : {hrvSummaries:variability};
+    case weight:return {dailyWeightSummaries:[{summaryDate:day,latestWeight:{weight:state.legacy?72000:72,bodyFat:18}}]};
+    case vo2:return [{generic:{calendarDate:day,vo2MaxValue:49}}];
+    case zones:return [{sport:'RUNNING',zone1Floor:110,zone2Floor:130,zone3Floor:150,zone4Floor:160,zone5Floor:175,maxHeartRateUsed:190}];
+    case detail:return {activityId:101,splitSummaries:[{distance:1000,duration:320,averageHR:130,startLatitude:37}]};
     case battery: return state.legacy ? {data:energy} : energy;
     default: throw Error('Unexpected path '+route);
   }
@@ -131,7 +139,7 @@ function sandbox(cfg){
       }
       calls.push({origin:u.origin,route,opts});
       const probe=!opts.headers;
-      if(route!==auth && route!==hrv){
+      if(![auth,hrv,weight,vo2,zones,detail].includes(route)){
         assert.equal(u.searchParams.get('startDate'),start);
         assert.equal(u.searchParams.get('endDate'),end);
       }
@@ -189,6 +197,13 @@ function exercise(cfg,other){
   assert.ok(summary.includes(day+' 10:00:00 | running | 1000 | 320 | 130 | 152 | 0 | 100 | 2.1 | 0 | 38 | 381 | 303 | 170 | 90 | 260 | 240 | 8 | 9 | 48 | 12 | 47 | — | — | — | 101'));
   assert.ok(summary.includes(day+' | 0 | 55 | 22 | 28800 | 88 | 66 | 62 | 55 | 45 |'));
   assert.ok(summary.includes(' | 5000 | 18000 | 5800 | 400 | — | 58 | 79'));
+  assert.match(summary,/体重\(kg\)/);
+  assert.match(summary,/ \| 72 \| 18 \| 49/);
+  assert.match(summary,/RUNNING \| — \| — \| 110 \| 130/);
+  assert.match(summary,/SPLIT \| 101 \| [a-f0-9]{64} \| 1 \| 1000 \| 320/);
+  assert.equal(ctx.weightKg_(72000),72);
+  assert.equal(ctx.weightKg_(72),72);
+  assert.equal(ctx.weightKg_(1234),null);
   checkTraffic();
   assert.equal(ctx.startCloud(),'ACTIVE_15_MIN');ctx.startCloud();assert.equal(state.jobs.length,1);
   const n=calls.length;

@@ -182,3 +182,6 @@ The project keeps the upstream timezone and data format; no real health data or 
 | [cyberjunky/python-garminconnect](https://github.com/cyberjunky/python-garminconnect) | 调研额外指标的可行性，没有切换到非官方认证 |
 
 以上项目各自遵循原仓库许可。本仓库是独立的个人实践，与 Garmin、Google、OpenAI 无官方隶属关系。
+
+### Expanded private training summary
+The restricted summary includes daily weight (kg), body fat where recorded, Garmin generic VO₂ max, calories, hydration, intensity minutes, respiration and oxygen saturation where supplied, configured heart-rate zones, and available API split summaries for the latest 12 relevant activities. Split summaries are not guaranteed to be individual laps; missing metrics remain marked as missing. No activity names, precise coordinates, raw FIT files or private notes are published. The summary still has a rolling 30-day window and uses the same owner-only file and OAuth scopes.
